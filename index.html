@@ -890,7 +890,7 @@
     catch(e){ return null; }
   }
   function getData(){
-    return fetch('data/yankees.json', {cache:'no-store'})
+    return fetch('data/yankees.json?h='+Math.floor(Date.now()/3600000), {cache:'no-store'})
       .then(function(r){ if(!r.ok) throw new Error('no file'); return r.json(); })
       .catch(function(){ return inlineData(); });
   }

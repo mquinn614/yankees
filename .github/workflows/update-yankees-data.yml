@@ -1,9 +1,6 @@
 name: Update Yankees data
 
-# Weekly self-update: regenerate data/yankees.json (which also pulls the
-# current-season record live from the MLB Stats API and re-syncs the inline
-# fallback inside index.html). If anything changed, commit to main — which
-# triggers the Deploy workflow and republishes mqsandbox.com/yankees.
+# Call the deploy explicitly after refreshing main.
 
 on:
   schedule:
@@ -22,17 +19,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+
+      - run: python -m unittest discover -s scripts
 
       - name: Regenerate data (live current-season record + inline fallback)
         run: python3 scripts/update_data.py
 
       - name: Commit if changed
+        if: github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
           if [[ -n "$(git status --porcelain data/yankees.json index.html)" ]]; then
@@ -44,3 +44,16 @@ jobs:
           else
             echo "No data changes."
           fi
+
+  publish:
+    needs: update
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      SFTP_HOST: ${{ secrets.SFTP_HOST }}
+      SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
+      SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+      SFTP_PORT: ${{ secrets.SFTP_PORT }}
+      SFTP_REMOTE_PATH: ${{ secrets.SFTP_REMOTE_PATH }}
