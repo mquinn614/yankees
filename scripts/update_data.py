@@ -46,23 +46,39 @@ def _target_season(today):
 
 
 def fetch_current_record(year):
-    """Return (wins, losses) for the Yankees in `year`, or None on any failure."""
+    """Return the regular-season record. Empty standings can precede opening day."""
     url = (
         "https://statsapi.mlb.com/api/v1/standings"
         f"?leagueId={AL_LEAGUE_ID}&season={year}&standingsTypes=regularSeason"
     )
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "yankees-scrolly/1.0"})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            payload = json.load(resp)
-        for record in payload.get("records", []):
-            for tr in record.get("teamRecords", []):
-                if tr.get("team", {}).get("id") == MLB_TEAM_ID:
-                    return int(tr["wins"]), int(tr["losses"])
-        print(f"  (live fetch: Yankees not found in {year} standings; using constants)")
-    except Exception as exc:  # network error, JSON error, schema drift, etc.
-        print(f"  (live fetch failed: {exc}; using constants)")
+    req = urllib.request.Request(url, headers={"User-Agent": "yankees-scrolly/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        payload = json.load(resp)
+    for record in payload["records"]:
+        for tr in record["teamRecords"]:
+            if tr["team"]["id"] == MLB_TEAM_ID:
+                wins, losses = tr["wins"], tr["losses"]
+                if (int(tr["season"]) != year or type(wins) is not int or type(losses) is not int
+                        or min(wins, losses) < 0 or wins + losses > 163):
+                    raise ValueError(f"Invalid Yankees standings for {year}")
+                return (wins, losses) if wins + losses else None
     return None
+
+
+def checked_record(today, previous):
+    year = _target_season(today)
+    live = fetch_current_record(year)
+    if live is None and year == today.year and today.month <= 4:
+        year -= 1
+        live = fetch_current_record(year)
+    if live is None:
+        raise ValueError(f"No Yankees record for {year}")
+    wins, losses = live
+    if previous and (year < previous["year"] or
+                     (year == previous["year"] and wins + losses < previous["wins"] + previous["losses"])):
+        raise ValueError("Standings coverage regressed")
+    return dict(year=year, wins=wins, losses=losses, as_of=today.isoformat())
+
 
 # ---------------------------------------------------------------------------
 # Core franchise numbers
@@ -227,7 +243,7 @@ DUE_CASE = {
 }
 
 
-def build():
+def build(previous=None):
     summary = _summary(DROUGHT_YEARS)
     DUE_CASE["playoff_rate_drought"] = round(
         summary["playoff_appearances"] / summary["seasons"], 2
@@ -235,17 +251,7 @@ def build():
     drought_seasons = THROUGH_SEASON - LAST_TITLE_YEAR
 
     today = date.today()
-    season = _target_season(today)
-    current_season = None
-    live = fetch_current_record(season)
-    if live:
-        wins, losses = live
-        current_season = {
-            "year": season,
-            "wins": wins,
-            "losses": losses,
-            "as_of": today.isoformat(),
-        }
+    current_season = checked_record(today, previous)
 
     return {
         "meta": {
@@ -300,12 +306,16 @@ def sync_inline_fallback(index_path, json_text):
 
 
 def main():
-    data = build()
     here = os.path.dirname(os.path.abspath(__file__))
     out_path = os.path.normpath(os.path.join(here, "..", "data", "yankees.json"))
     index_path = os.path.normpath(os.path.join(here, "..", "index.html"))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
+    previous = None
+    if os.path.exists(out_path):
+        with open(out_path) as f:
+            previous = json.load(f)["meta"].get("current_season")
+    data = build(previous)
     json_text = json.dumps(data, indent=2, ensure_ascii=False)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(json_text + "\n")

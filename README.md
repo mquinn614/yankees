@@ -32,7 +32,7 @@ assets/                 # drop raw photos here (see assets/README.md)
 ## Data
 
 All numbers are real (records, postseason results, titles), researched and
-held as constants in `scripts/update_data.py`. To regenerate the JSON:
+held as constants in `update_data.py`. If the API fails, the job stops and preserves the last verified record.
 
 ```bash
 python3 scripts/update_data.py
@@ -61,8 +61,7 @@ GitHub Pages), and keeps itself current via three workflows:
 | `.github/workflows/deploy.yml` | push to `main` + manual | SFTPs `index.html` + `assets/` + `data/` to the host → `mqsandbox.com/yankees` |
 | `.github/workflows/keepalive.yml` | monthly cron | tiny commit so GitHub never auto-pauses the scheduled jobs |
 
-The weekly data commit lands on `main`, which triggers the deploy — so the page
-re-publishes itself with no manual step.
+After a successful refresh on main, the updater explicitly calls the deploy. It verifies the uploaded page and JSON by checksum. Manual runs on other branches only test the refresh.
 
 **Required repo secrets** (same set as the other mqsandbox.com projects):
 `SFTP_HOST`, `SFTP_USERNAME`, `SFTP_PASSWORD`, `SFTP_REMOTE_PATH` (point it at the
